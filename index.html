@@ -9023,10 +9023,11 @@ Object.keys(tree).sort().forEach(l1Key => {
        
 const DEFAULT_SUPABASE_URL = 'https://kttdgeutviaiygknbaql.supabase.co';
         const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_SYfG69ikNhshtpsgwAFcVA_fWxKA3Z2';
-        let sbArchiveCache = [];
+         let sbArchiveCache = [];
         let isSharedViewerMode = false;
         let currentViewedReportId = null;
         let editingSupabaseReportId = null;
+        let lastSupabaseReportId = null;
         function safeUpdateBrowserUrl(reportId) {
             currentViewedReportId = reportId || null;
             try {
@@ -9144,10 +9145,11 @@ const DEFAULT_SUPABASE_URL = 'https://kttdgeutviaiygknbaql.supabase.co';
                 }).join('');
             }
 
-            document.getElementById('supabase-save-modal')?.classList.remove('hidden');
+           document.getElementById('supabase-save-modal')?.classList.remove('hidden');
+            const targetReportId = editingSupabaseReportId || currentViewedReportId || lastSupabaseReportId;
             const btnUpdate = document.getElementById('btn-sb-update-existing');
             if (btnUpdate) {
-                btnUpdate.classList.toggle('hidden', !editingSupabaseReportId);
+                btnUpdate.classList.toggle('hidden', !targetReportId);
             }
             if (typeof lucide !== 'undefined') lucide.createIcons();
         }
@@ -9281,12 +9283,13 @@ const DEFAULT_SUPABASE_URL = 'https://kttdgeutviaiygknbaql.supabase.co';
 
         async function updateExistingSupabaseReport() {
             const cfg = getSupabaseConfig();
-            if (!cfg.isReady) {
+           if (!cfg.isReady) {
                 document.getElementById('supabase-config-details')?.setAttribute('open', 'true');
                 showToast('กรุณากรอก Supabase Project URL และ Anon Key ก่อนอัปเดต');
                 return;
             }
-            if (!editingSupabaseReportId) {
+            const targetId = editingSupabaseReportId || currentViewedReportId || lastSupabaseReportId;
+            if (!targetId) {
                 showToast('ไม่พบรายงานเดิมที่จะอัปเดต กรุณากด "สร้างลิงก์ใหม่"');
                 return;
             }
@@ -9310,7 +9313,7 @@ const DEFAULT_SUPABASE_URL = 'https://kttdgeutviaiygknbaql.supabase.co';
                 const dCnt = filteredData.filter(d => (d.severity || '').toUpperCase() === 'D').length;
                 const ei = filteredData.filter(d => ['E', 'F', 'G', 'H', 'I'].includes((d.severity || '').toUpperCase())).length;
 
-                const patchBody = {
+const patchBody = {
                     title,
                     subtitle: (document.getElementById('sb-report-subtitle')?.value || '').trim(),
                     source_file: currentFileName || 'data.xlsx',
@@ -9319,7 +9322,7 @@ const DEFAULT_SUPABASE_URL = 'https://kttdgeutviaiygknbaql.supabase.co';
                     snapshot_payload: payload
                 };
 
-                const res = await fetch(`${cfg.url}/rest/v1/me_published_reports?id=eq.${encodeURIComponent(editingSupabaseReportId)}`, {
+                const res = await fetch(`${cfg.url}/rest/v1/me_published_reports?id=eq.${encodeURIComponent(targetId)}`, {
                     method: 'PATCH',
                     headers: sbAuthHeaders(cfg, { 'Content-Type': 'application/json', 'Prefer': 'return=minimal' }),
                     body: JSON.stringify(patchBody)
@@ -9330,17 +9333,13 @@ const DEFAULT_SUPABASE_URL = 'https://kttdgeutviaiygknbaql.supabase.co';
                 }
 
                 const baseUrl = window.location.href.split('?')[0];
-                const shareUrl = `${baseUrl}?view=${editingSupabaseReportId}`;
+                const shareUrl = `${baseUrl}?view=${targetId}`;
                 const shareInput = document.getElementById('sb-generated-share-url');
                 if (shareInput) shareInput.value = shareUrl;
                 document.getElementById('sb-share-result-box')?.classList.remove('hidden');
 
-                if (statusEl) statusEl.innerHTML = `<span class="text-emerald-700">✓ อัปเดตข้อมูลในลิงก์เดิม (${editingSupabaseReportId}) สำเร็จแล้ว!</span>`;
+                if (statusEl) statusEl.innerHTML = `<span class="text-emerald-700">✓ อัปเดตข้อมูลในลิงก์เดิม (${targetId}) สำเร็จแล้ว!</span>`;
                 showToast('อัปเดตข้อมูลในลิงก์เดิมเรียบร้อยแล้ว');
-            } catch (err) {
-                console.error(err);
-                if (statusEl) statusEl.innerHTML = `<span class="text-rose-600">อัปเดตไม่สำเร็จ: ตรวจสอบสิทธิ์ UPDATE ใน Supabase หรือ URL/Key</span>`;
-                showToast('เกิดข้อผิดพลาดในการอัปเดตข้อมูลในลิงก์เดิม');
             } finally {
                 if (btnUpd) btnUpd.disabled = false;
             }
@@ -9531,11 +9530,12 @@ const DEFAULT_SUPABASE_URL = 'https://kttdgeutviaiygknbaql.supabase.co';
                 const ui = snap.uiState || {};
                 const vis = snap.visibleSections || {};
 
-               rawData = Array.isArray(snap.dataset) ? snap.dataset : [];
+rawData = Array.isArray(snap.dataset) ? snap.dataset : [];
                 filteredData = [...rawData];
                 currentFileName = snap.sourceFile || record.source_file || 'Database Snapshot';
                 isSharedViewerMode = true;
                 editingSupabaseReportId = record.id || reportId;
+                lastSupabaseReportId = editingSupabaseReportId;
 
                 safeUpdateBrowserUrl(reportId);
 
