@@ -11107,4 +11107,163 @@ function togglePasswordVisibility(inputId, btnEl) {
 </script>
 
 <iframe id="hidden-print-frame" style="position: fixed; right: 0px; bottom: 0px; width: 0px; height: 0px; border: 0px;"></iframe>
+ <!-- ส่วนเสริม: เลือกลิงก์เดิมแล้วอัปเดตข้อมูล (วางก่อน </body>) -->
+<script>
+(function () {
+    const $ = (id) => document.getElementById(id);
+    const TABLE = 'me_published_reports';
+    let reports = [];
+    let confirmId = null;
+
+    // หน้าต่างคลังข้อมูลและกล่องแจ้งเตือนซ้อนอยู่ในหน้าต่างบันทึก (ปิด div ไม่ครบ) จึงย้ายออกมา
+    ['supabase-archive-modal', 'toast-box'].forEach(id => {
+        const el = $(id);
+        if (el && el.parentElement.closest('#supabase-save-modal')) document.body.appendChild(el);
+    });
+
+    const shareUrl = (id) => `${location.href.split('?')[0].split('#')[0]}?view=${encodeURIComponent(id)}`;
+    const setStatus = (text, color) => {
+        const el = $('sb-save-status-text');
+        if (!el) return;
+        el.textContent = text;
+        el.style.color = color || '';
+    };
+    const resetButton = () => {
+        confirmId = null;
+        const label = document.querySelector('#btn-sb-update-existing span');
+        if (label) label.textContent = 'อัปเดตข้อมูลในลิงก์เดิม';
+    };
+
+    function showSelected(fillForm) {
+        resetButton();
+        const id = $('sb-update-link-select').value;
+        const item = reports.find(r => r.id === id);
+        $('btn-sb-update-existing').disabled = !item;
+        $('sb-update-preview').innerHTML = item
+            ? `<a href="${escapeOnePageHtml(shareUrl(id))}" target="_blank" rel="noopener" class="underline text-teal-700 break-all">${escapeOnePageHtml(shareUrl(id))}</a>`
+            : '';
+        if (item && fillForm) {
+            $('sb-report-title').value = item.title || '';
+            // คำอธิบายอัตโนมัติจะคำนวณใหม่ตามข้อมูลชุดปัจจุบัน
+            $('sb-report-subtitle').value = !item.subtitle || AUTO_SUBTITLE.test(item.subtitle.trim())
+                ? buildScopeSubtitle(filteredData, scopePreset)
+                : item.subtitle;
+        }
+    }
+
+    async function loadLinks(preferId) {
+        const select = $('sb-update-link-select');
+        const cfg = getSupabaseConfig();
+        $('sb-update-existing-wrap').classList.remove('hidden');
+        select.innerHTML = '<option value="">กำลังโหลดลิงก์เดิม...</option>';
+        $('btn-sb-update-existing').disabled = true;
+        try {
+            if (!cfg.isReady) throw new Error('ยังไม่ได้ตั้งค่า Supabase');
+            const res = await fetch(`${cfg.url}/rest/v1/${TABLE}?select=id,title,subtitle,total_cases,created_at&order=created_at.desc&limit=200`, { headers: sbAuthHeaders(cfg) });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            reports = await res.json();
+            select.innerHTML = `<option value="">${reports.length ? '— เลือกลิงก์เดิมที่จะอัปเดต —' : 'ยังไม่มีลิงก์เดิม'}</option>` +
+                reports.map(r => {
+                    const date = r.created_at ? new Date(r.created_at).toLocaleDateString('th-TH') : '-';
+                    return `<option value="${escapeOnePageHtml(r.id)}">${escapeOnePageHtml(r.title || r.id)} (${date} · ${r.total_cases || 0} เคส)</option>`;
+                }).join('');
+            if (preferId && reports.some(r => r.id === preferId)) {
+                select.value = preferId;
+                showSelected(true);
+            } else {
+                showSelected(false);
+            }
+        } catch (err) {
+            console.error(err);
+            select.innerHTML = '<option value="">โหลดรายการไม่สำเร็จ</option>';
+            setStatus(`โหลดลิงก์เดิมไม่สำเร็จ (${err.message}) ให้ปิดแล้วเปิดหน้าต่างนี้ใหม่`, '#e11d48');
+        }
+    }
+
+    const select = $('sb-update-link-select');
+    select.style.maxWidth = '320px';
+    select.onchange = () => showSelected(true);
+    const preview = document.createElement('div');
+    preview.id = 'sb-update-preview';
+    preview.className = 'w-full text-[11px]';
+    $('sb-update-existing-wrap').appendChild(preview);
+
+    const originalOpen = window.openSupabaseSaveModal;
+    window.openSupabaseSaveModal = function () {
+        originalOpen();
+        if ($('supabase-save-modal').classList.contains('hidden')) return;
+        setStatus(`พร้อมบันทึกข้อมูลจำนวน ${filteredData.length} รายการ`);
+        loadLinks(editingSupabaseReportId || currentViewedReportId || lastSupabaseReportId);
+    };
+
+    const originalSubmit = window.submitSnapshotToSupabase;
+    window.submitSnapshotToSupabase = async function () {
+        const input = $('sb-generated-share-url');
+        input.value = '';
+        await originalSubmit();
+        if (!input.value) return;
+        lastSupabaseReportId = editingSupabaseReportId = new URL(input.value).searchParams.get('view');
+        await loadLinks(lastSupabaseReportId);
+    };
+
+    window.updateExistingSupabaseReport = async function () {
+        if (!hasUserPermission('supabaseSave')) return showToast('คุณไม่มีสิทธิ์อัปเดตรายงาน');
+        const id = select.value;
+        const item = reports.find(r => r.id === id);
+        const title = $('sb-report-title').value.trim();
+        if (!item) return showToast('กรุณาเลือกลิงก์เดิมก่อน');
+        if (!title) return showToast('กรุณาระบุชื่อรายงาน');
+        if (!filteredData.length) return showToast('ไม่มีข้อมูลสำหรับอัปเดต');
+
+        // กดสองครั้งเพื่อกันการเขียนทับผิดรายงาน
+        if (confirmId !== id) {
+            confirmId = id;
+            document.querySelector('#btn-sb-update-existing span').textContent = 'กดอีกครั้งเพื่อเขียนทับ';
+            setStatus(`จะเขียนทับ "${item.title}" (${item.total_cases || 0} เคส) ด้วยข้อมูล ${filteredData.length} เคส`, '#b45309');
+            return;
+        }
+        resetButton();
+
+        const button = $('btn-sb-update-existing');
+        button.disabled = true;
+        setStatus('กำลังอัปเดต...');
+        try {
+            const cfg = getSupabaseConfig();
+            const count = (levels) => filteredData.filter(d => levels.includes((d.severity || '').toUpperCase())).length;
+            const res = await fetch(`${cfg.url}/rest/v1/${TABLE}?id=eq.${encodeURIComponent(id)}&select=id`, {
+                method: 'PATCH',
+                headers: sbAuthHeaders(cfg, { 'Content-Type': 'application/json', 'Prefer': 'return=representation' }),
+                body: JSON.stringify({
+                    title,
+                    subtitle: $('sb-report-subtitle').value.trim(),
+                    source_file: currentFileName || 'data.xlsx',
+                    total_cases: filteredData.length,
+                    summary_stats: {
+                        total: filteredData.length,
+                        ab: count(['A', 'B']), c: count(['C']), d: count(['D']),
+                        ei: count(['E', 'F', 'G', 'H', 'I'])
+                    },
+                    snapshot_payload: buildInteractiveSnapshotPayload()
+                })
+            });
+            if (!res.ok) throw new Error(await res.text() || `HTTP ${res.status}`);
+            // ถ้า Supabase ไม่มีสิทธิ์ update จะตอบสำเร็จแต่ไม่มีแถวถูกแก้
+            if (!(await res.json()).length) throw new Error('42501');
+
+            editingSupabaseReportId = lastSupabaseReportId = id;
+            $('sb-generated-share-url').value = shareUrl(id);
+            $('sb-share-result-box').classList.remove('hidden');
+            await loadLinks(id);
+            setStatus('อัปเดตข้อมูลในลิงก์เดิมแล้ว', '#047857');
+            showToast('อัปเดตข้อมูลในลิงก์เดิมแล้ว');
+        } catch (err) {
+            console.error(err);
+            setStatus(/42501|permission denied/.test(err.message)
+                ? 'อัปเดตไม่สำเร็จ: Supabase ยังไม่เปิดสิทธิ์ update ให้รัน SQL ก่อน'
+                : 'อัปเดตไม่สำเร็จ: ' + err.message.slice(0, 100), '#e11d48');
+            button.disabled = false;
+        }
+    };
+})();
+</script>           
 </body></html>
