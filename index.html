@@ -3669,9 +3669,16 @@ Object.keys(tree).sort().forEach(l1Key => {
                 });
             }
 
-            const dateBuckets = {};
+  const dateBuckets = {};
             filteredData.forEach(d => {
-                const parsed = parseStrictIncidentDate(d.incidentDateRaw || d.incidentDate);
+                const rawDtVal = d.incidentDateRaw || d.incidentDate;
+                let parsed = parseStrictIncidentDate(rawDtVal);
+                if (parsed.sortKey === 99999999 && typeof rawDtVal === 'string') {
+                    const isoDt = new Date(rawDtVal);
+                    if (!isNaN(isoDt.getTime())) {
+                        parsed = parseStrictIncidentDate(isoDt);
+                    }
+                }
                 if (!dateBuckets[parsed.label]) dateBuckets[parsed.label] = { count: 0, sortKey: parsed.sortKey };
                 dateBuckets[parsed.label].count += 1;
             });
@@ -3706,8 +3713,7 @@ Object.keys(tree).sort().forEach(l1Key => {
                                 title: { display: true, text: 'วันที่', font: { size: 11, weight: 'bold' } },
                                 ticks: {
                                     callback: function (value) {
-                                        const label = String(this.getLabelForValue(value));
-                                        return /^\d{2}\//.test(label) ? String(Number(label.slice(0, 2))) : label;
+                                        return String(this.getLabelForValue(value));
                                     }
                                 }
                             },
