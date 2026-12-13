@@ -2618,18 +2618,19 @@ create policy "Public insert access" on public.me_published_reports for insert w
                 <span id="sb-save-status-text" class="text-xs font-semibold text-slate-600">พร้อมบันทึกข้อมูลจำนวน 0 รายการ</span>
                 <div class="flex flex-wrap items-center gap-2">
                     <button type="button" onclick="closeSupabaseSaveModal()" class="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200 rounded-xl">ปิดหน้าต่าง</button>
-                    <button type="button" id="btn-sb-update-existing" onclick="updateExistingSupabaseReport()" class="hidden inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-xl shadow transition-colors">
-                        <i data-lucide="refresh-cw" class="w-4 h-4"></i>
-                        <span>อัปเดตข้อมูลในลิงก์เดิม</span>
-                    </button>
+                    <div id="sb-update-existing-wrap" class="hidden inline-flex flex-wrap items-center gap-1.5">
+                        <select id="sb-update-link-select" class="bg-white border border-amber-300 text-slate-800 text-xs font-semibold rounded-xl px-2.5 py-2 focus:outline-none focus:border-amber-500 max-w-[240px]" title="เลือกลิงก์รายงานเดิมที่ต้องการอัปเดต"></select>
+                        <button type="button" id="btn-sb-update-existing" onclick="updateExistingSupabaseReport()" class="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-xl shadow transition-colors">
+                            <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                            <span>อัปเดตข้อมูลในลิงก์เดิม</span>
+                        </button>
+                    </div>
                     <button type="button" id="btn-sb-submit" onclick="submitSnapshotToSupabase()" class="inline-flex items-center gap-1.5 px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow transition-colors">
                         <i data-lucide="cloud-upload" class="w-4 h-4"></i>
                         <span>สร้างลิงก์ใหม่</span>
                     </button>
                 </div>
             </div>
-        </div>
-    </div>
 
     <!-- SUPABASE ARCHIVE BROWSER MODAL -->
     <div id="supabase-archive-modal" class="fixed inset-0 z-[60] hidden bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 no-print">
@@ -9110,7 +9111,7 @@ const DEFAULT_SUPABASE_URL = 'https://kttdgeutviaiygknbaql.supabase.co';
             return (AUTO_SUBTITLE.test(t) && rawData.length) ? buildScopeSubtitle(rawData, scopePreset) : t;
         }
 
-       function openSupabaseSaveModal() {
+      function openSupabaseSaveModal() {
             if (!hasUserPermission('supabaseSave')) {
                 showToast('คุณไม่มีสิทธิ์บันทึกขึ้นฐานข้อมูลและแชร์ลิงก์');
                 return;
@@ -9152,10 +9153,33 @@ const DEFAULT_SUPABASE_URL = 'https://kttdgeutviaiygknbaql.supabase.co';
             }
 
            document.getElementById('supabase-save-modal')?.classList.remove('hidden');
-            const targetReportId = editingSupabaseReportId || currentViewedReportId || lastSupabaseReportId;
-            const btnUpdate = document.getElementById('btn-sb-update-existing');
-            if (btnUpdate) {
-                btnUpdate.classList.toggle('hidden', !targetReportId);
+            const defaultTargetId = editingSupabaseReportId || currentViewedReportId || lastSupabaseReportId || '';
+            const updateWrap = document.getElementById('sb-update-existing-wrap');
+            const linkSelect = document.getElementById('sb-update-link-select');
+            const linkOptionsMap = new Map();
+
+            if (Array.isArray(sbArchiveCache)) {
+                sbArchiveCache.forEach(item => {
+                    if (item && item.id) {
+                        linkOptionsMap.set(String(item.id), `${item.title || item.id} (${item.id})`);
+                    }
+                });
+            }
+            if (defaultTargetId && !linkOptionsMap.has(String(defaultTargetId))) {
+                const curTitle = (titleEl?.value || '').trim();
+                linkOptionsMap.set(String(defaultTargetId), `${curTitle || defaultTargetId} (${defaultTargetId})`);
+            }
+
+            if (linkSelect) {
+                linkSelect.innerHTML = [...linkOptionsMap.entries()]
+                    .map(([idVal, labelTxt]) => `<option value="${escapeOnePageHtml(idVal)}">${escapeOnePageHtml(labelTxt)}</option>`)
+                    .join('');
+                if (defaultTargetId && linkOptionsMap.has(String(defaultTargetId))) {
+                    linkSelect.value = String(defaultTargetId);
+                }
+            }
+            if (updateWrap) {
+                updateWrap.classList.toggle('hidden', linkOptionsMap.size === 0);
             }
             if (typeof lucide !== 'undefined') lucide.createIcons();
         }
@@ -9287,18 +9311,21 @@ const DEFAULT_SUPABASE_URL = 'https://kttdgeutviaiygknbaql.supabase.co';
         }
 
 
-        async function updateExistingSupabaseReport() {
+ async function updateExistingSupabaseReport() {
             const cfg = getSupabaseConfig();
            if (!cfg.isReady) {
                 document.getElementById('supabase-config-details')?.setAttribute('open', 'true');
                 showToast('กรุณากรอก Supabase Project URL และ Anon Key ก่อนอัปเดต');
                 return;
             }
-            const targetId = editingSupabaseReportId || currentViewedReportId || lastSupabaseReportId;
+            const selectedId = (document.getElementById('sb-update-link-select')?.value || '').trim();
+            const targetId = selectedId || editingSupabaseReportId || currentViewedReportId || lastSupabaseReportId;
             if (!targetId) {
                 showToast('ไม่พบรายงานเดิมที่จะอัปเดต กรุณากด "สร้างลิงก์ใหม่"');
                 return;
             }
+            editingSupabaseReportId = targetId;
+            lastSupabaseReportId = targetId;
 
             const title = (document.getElementById('sb-report-title')?.value || '').trim();
             if (!title) {
